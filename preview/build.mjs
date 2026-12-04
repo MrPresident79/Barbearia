@@ -2,7 +2,7 @@ import fs from 'node:fs';import path from 'node:path';import {build} from 'vite'
 const read=p=>fs.readFileSync(p,'utf8'),write=(p,v)=>fs.writeFileSync(p,v);
 write('src/main.tsx',"import '../preview/demo.js';\n"+read('src/main.tsx').replaceAll('BrowserRouter','HashRouter').replace('href="/"','href="#/"'));
 write('src/public.tsx',read('src/public.tsx').replace("href={'/#'+anchor}","href={'#'+anchor}").replace("onClick={()=>setOpen(false)}>{label}","onClick={e=>{e.preventDefault();setOpen(false);const el=document.getElementById(anchor);if(el)el.scrollIntoView({behavior:'smooth'});else location.hash='/'}}>{label}").replace('href="#sobre"','href="#sobre" onClick={e=>{e.preventDefault();document.getElementById("sobre")?.scrollIntoView({behavior:"smooth"})}}'));
-write('src/style.css',read('src/style.css').replace(/@import url\([^;]+;[^;]+;[^;]+;[^;]+;[^;]+;[^;]+;[^;]+;[^;]+;[^;]+;[^;]+;[^;]+;[^;]+;[^;]+;[^;]+;/,'').replace(/^@import url\(.*?\);\s*/m,''));
+write('src/style.css',read('src/style.css').replace(/^@import url\(.*?\);\s*/m,''));
 await build({configFile:false,plugins:[react()],base:'./',build:{outDir:'preview-dist',cssCodeSplit:false,assetsInlineLimit:1000000,rollupOptions:{output:{inlineDynamicImports:true}}}});
 let html=read('preview-dist/index.html');
 html=html.replace(/<script[^>]+src="([^"]+)"[^>]*><\/script>/g,(_,src)=>'<script type="module">'+read(path.join('preview-dist',src)).replace(/<\/script/gi,'<\\/script')+'</script>');
