@@ -1,0 +1,13 @@
+import fs from 'node:fs';import path from 'node:path';import {build} from 'vite';import react from '@vitejs/plugin-react';
+const read=p=>fs.readFileSync(p,'utf8'),write=(p,v)=>fs.writeFileSync(p,v);
+write('src/main.tsx',"import '../preview/demo.js';\n"+read('src/main.tsx').replaceAll('BrowserRouter','HashRouter').replace('href="/"','href="#/"'));
+write('src/public.tsx',read('src/public.tsx').replace("href={'/#'+anchor}","href={'#'+anchor}").replace("onClick={()=>setOpen(false)}>{label}","onClick={e=>{e.preventDefault();setOpen(false);const el=document.getElementById(anchor);if(el)el.scrollIntoView({behavior:'smooth'});else location.hash='/'}}>{label}").replace('href="#sobre"','href="#sobre" onClick={e=>{e.preventDefault();document.getElementById("sobre")?.scrollIntoView({behavior:"smooth"})}}'));
+write('src/style.css',read('src/style.css').replace(/@import url\([^;]+;[^;]+;[^;]+;[^;]+;[^;]+;[^;]+;[^;]+;[^;]+;[^;]+;[^;]+;[^;]+;[^;]+;[^;]+;[^;]+;/,'').replace(/^@import url\(.*?\);\s*/m,''));
+await build({configFile:false,plugins:[react()],base:'./',build:{outDir:'preview-dist',cssCodeSplit:false,assetsInlineLimit:1000000,rollupOptions:{output:{inlineDynamicImports:true}}}});
+let html=read('preview-dist/index.html');
+html=html.replace(/<script[^>]+src="([^"]+)"[^>]*><\/script>/g,(_,src)=>'<script type="module">'+read(path.join('preview-dist',src)).replace(/<\/script/gi,'<\\/script')+'</script>');
+html=html.replace(/<link[^>]+href="([^"]+\.css)"[^>]*>/g,(_,src)=>'<style>'+read(path.join('preview-dist',src))+'</style>');
+html=html.replace(/<link[^>]+rel="icon"[^>]*>/g,'');
+html=html.replace('</body>','<div style="position:fixed;bottom:8px;left:8px;z-index:999;background:#101110;color:#d7b779;border:1px solid #605438;border-radius:4px;padding:6px 9px;font:11px Arial">PRÉVIA OFFLINE · DADOS ILUSTRATIVOS</div></body>');
+for(const [dir,route] of [['','/'],['site-publico','/'],['agendamento','/agendar'],['painel-administrativo','/admin'],['login','/admin/login'],['painel-financeiro','/admin/financeiro']]){const dest=path.join('Lottus-offline',dir);fs.mkdirSync(dest,{recursive:true});const boot='<script>if(!location.hash)location.hash='+JSON.stringify(route)+';</script>';write(path.join(dest,'index.html'),html.replace('</head>',boot+'</head>'));}
+write('Lottus-offline/LEIA-ME.txt','Extraia todo o ZIP. Abra index.html no navegador. Cada pasta possui sua própria entrada. Prévia do frontend real com API simulada localmente, dados fictícios e armazenamento local opcional. Sem login real, Worker, D1 ou R2. Não use dados pessoais. O projeto de produção permanece separado.');
