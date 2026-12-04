@@ -1,0 +1,9 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  X-Frame-Options: DENY
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+/admin/*
+  X-Robots-Tag: noindex, nofollow
+/reserva/*
+  X-Robots-Tag: noindex, nofollow
