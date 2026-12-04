@@ -1,0 +1,17 @@
+name = "lottus-api"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "lottus-db"
+database_id = "REPLACE_WITH_D1_ID"
+migrations_dir = "migrations"
+
+# Descomente depois de criar o bucket.
+# [[r2_buckets]]
+# binding = "MEDIA"
+# bucket_name = "lottus-media"
+
+[vars]
+DEMO = "false"

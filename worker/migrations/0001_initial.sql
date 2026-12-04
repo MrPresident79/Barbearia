@@ -1,0 +1,40 @@
+PRAGMA foreign_keys = ON;
+CREATE TABLE roles (id TEXT PRIMARY KEY);
+INSERT INTO roles VALUES ('admin'),('professional');
+CREATE TABLE professionals (id TEXT PRIMARY KEY, name TEXT NOT NULL, photo TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', specialties TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1 CHECK(active IN(0,1)), commission_bps INTEGER NOT NULL DEFAULT 0 CHECK(commission_bps BETWEEN 0 AND 10000), created_at INTEGER NOT NULL DEFAULT(unixepoch()));
+CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, password TEXT NOT NULL, salt TEXT NOT NULL, role TEXT NOT NULL REFERENCES roles(id), professional_id TEXT REFERENCES professionals(id), active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL DEFAULT(unixepoch()));
+CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), expires_at INTEGER NOT NULL);
+CREATE TABLE customers (id TEXT PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL DEFAULT(unixepoch()));
+CREATE INDEX customers_phone ON customers(phone);
+CREATE TABLE services (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT '', price INTEGER NOT NULL CHECK(price>=0), duration INTEGER NOT NULL CHECK(duration BETWEEN 1 AND 720), buffer INTEGER NOT NULL DEFAULT 0 CHECK(buffer BETWEEN 0 AND 120), sort_order INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1 CHECK(active IN(0,1)), commission_fixed INTEGER CHECK(commission_fixed>=0), created_at INTEGER NOT NULL DEFAULT(unixepoch()));
+CREATE TABLE professional_services (professional_id TEXT REFERENCES professionals(id), service_id TEXT REFERENCES services(id), PRIMARY KEY(professional_id,service_id));
+CREATE TABLE business_hours (id TEXT PRIMARY KEY, weekday INTEGER NOT NULL CHECK(weekday BETWEEN 0 AND 6), start_min INTEGER NOT NULL, end_min INTEGER NOT NULL, CHECK(start_min>=0 AND end_min<=1440 AND start_min<end_min));
+CREATE TABLE professional_hours (id TEXT PRIMARY KEY, professional_id TEXT NOT NULL REFERENCES professionals(id), weekday INTEGER NOT NULL CHECK(weekday BETWEEN 0 AND 6), start_min INTEGER NOT NULL, end_min INTEGER NOT NULL, CHECK(start_min>=0 AND end_min<=1440 AND start_min<end_min));
+CREATE TABLE schedule_blocks (id TEXT PRIMARY KEY, professional_id TEXT REFERENCES professionals(id), start_at INTEGER NOT NULL, end_at INTEGER NOT NULL CHECK(end_at>start_at), reason TEXT NOT NULL DEFAULT '');
+CREATE TABLE appointments (id TEXT PRIMARY KEY, public_code TEXT NOT NULL UNIQUE, token_hash TEXT NOT NULL UNIQUE, idem TEXT NOT NULL UNIQUE, request_hash TEXT NOT NULL, customer_id TEXT NOT NULL REFERENCES customers(id), professional_id TEXT NOT NULL REFERENCES professionals(id), start_at INTEGER NOT NULL, end_at INTEGER NOT NULL CHECK(end_at>start_at), busy_until INTEGER NOT NULL CHECK(busy_until>=end_at), price INTEGER NOT NULL CHECK(price>=0), status TEXT NOT NULL DEFAULT 'confirmed' CHECK(status IN('confirmed','in_service','completed','cancelled','no_show')), notes TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL DEFAULT(unixepoch()));
+CREATE INDEX appointments_prof_time ON appointments(professional_id,start_at,busy_until);
+CREATE TABLE appointment_services (appointment_id TEXT REFERENCES appointments(id), service_id TEXT REFERENCES services(id), name TEXT NOT NULL, price INTEGER NOT NULL, duration INTEGER NOT NULL, commission INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(appointment_id,service_id));
+CREATE TABLE appointment_slots (professional_id TEXT REFERENCES professionals(id), minute INTEGER NOT NULL, appointment_id TEXT NOT NULL REFERENCES appointments(id), PRIMARY KEY(professional_id,minute));
+CREATE INDEX slots_booking ON appointment_slots(appointment_id);
+CREATE TABLE payments (id TEXT PRIMARY KEY, appointment_id TEXT NOT NULL REFERENCES appointments(id), amount INTEGER NOT NULL CHECK(amount>0), method TEXT NOT NULL CHECK(method IN('pix','cash','debit','credit','other')), user_id TEXT NOT NULL REFERENCES users(id), created_at INTEGER NOT NULL DEFAULT(unixepoch()), voided INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE expenses (id TEXT PRIMARY KEY, description TEXT NOT NULL, category TEXT NOT NULL, amount INTEGER NOT NULL CHECK(amount>0), date TEXT NOT NULL, paid INTEGER NOT NULL CHECK(paid IN(0,1)), voided INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT(unixepoch()));
+CREATE TABLE commissions (appointment_id TEXT PRIMARY KEY REFERENCES appointments(id), professional_id TEXT NOT NULL REFERENCES professionals(id), amount INTEGER NOT NULL CHECK(amount>=0), paid_at INTEGER);
+CREATE TABLE reviews (id TEXT PRIMARY KEY, name TEXT NOT NULL, body TEXT NOT NULL, rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5), published INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE gallery_images (id TEXT PRIMARY KEY, url TEXT NOT NULL, alt TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE site_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE audit_logs (id TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id), action TEXT NOT NULL, entity TEXT NOT NULL, created_at INTEGER NOT NULL DEFAULT(unixepoch()));
+CREATE TABLE rate_limits (key TEXT PRIMARY KEY, hits INTEGER NOT NULL, expires INTEGER NOT NULL);
+INSERT INTO site_settings VALUES
+('name','Lottus Barbearia Clube'),('address','C- 236 - Q.539 L. 5/6 - Jardim América, Goiânia - GO, 74290-130'),('hero_title','Seu estilo. Seu momento.'),('hero_text','Reserve seu horário na Lottus Barbearia Clube e encontre um espaço dedicado ao cuidado com o seu visual.'),('about','Um espaço dedicado ao cuidado com a imagem e ao estilo de cada cliente. Conheça nosso ambiente, escolha seu serviço e reserve seu horário.'),('hero_image',''),('logo',''),('whatsapp',''),('instagram',''),('accent','#d7b779'),('lead_minutes','60'),('horizon_days','30'),('step_minutes','15'),('cancel_minutes','120'),('privacy','Utilizamos nome e telefone para administrar sua reserva. Consulte a barbearia para exercer seus direitos de acesso, correção ou exclusão.'),('cancellation','Cancelamento e reagendamento sujeitos à antecedência configurada.');
+CREATE TRIGGER appointment_overlap_insert BEFORE INSERT ON appointments WHEN NEW.status NOT IN ('cancelled','no_show') BEGIN
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM appointments a WHERE a.professional_id=NEW.professional_id AND a.status NOT IN ('cancelled','no_show') AND a.start_at<NEW.busy_until AND a.busy_until>NEW.start_at) OR EXISTS(SELECT 1 FROM schedule_blocks b WHERE (b.professional_id IS NULL OR b.professional_id=NEW.professional_id) AND b.start_at<NEW.busy_until AND b.end_at>NEW.start_at) THEN RAISE(ABORT,'schedule_conflict') END;
+END;
+CREATE TRIGGER appointment_overlap_update BEFORE UPDATE OF start_at,busy_until,professional_id,status ON appointments WHEN NEW.status NOT IN ('cancelled','no_show') BEGIN
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM appointments a WHERE a.id<>NEW.id AND a.professional_id=NEW.professional_id AND a.status NOT IN ('cancelled','no_show') AND a.start_at<NEW.busy_until AND a.busy_until>NEW.start_at) OR EXISTS(SELECT 1 FROM schedule_blocks b WHERE (b.professional_id IS NULL OR b.professional_id=NEW.professional_id) AND b.start_at<NEW.busy_until AND b.end_at>NEW.start_at) THEN RAISE(ABORT,'schedule_conflict') END;
+END;
+CREATE TRIGGER block_conflict BEFORE INSERT ON schedule_blocks BEGIN
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM appointments a WHERE (NEW.professional_id IS NULL OR a.professional_id=NEW.professional_id) AND a.status NOT IN ('cancelled','no_show') AND a.start_at<NEW.end_at AND a.busy_until>NEW.start_at) THEN RAISE(ABORT,'schedule_conflict') END;
+END;
+CREATE TRIGGER payment_limit BEFORE INSERT ON payments BEGIN
+ SELECT CASE WHEN NEW.amount+COALESCE((SELECT SUM(amount) FROM payments WHERE appointment_id=NEW.appointment_id AND voided=0),0)>(SELECT price FROM appointments WHERE id=NEW.appointment_id) OR (SELECT status FROM appointments WHERE id=NEW.appointment_id) IN ('cancelled','no_show') THEN RAISE(ABORT,'payment_conflict') END;
+END;
